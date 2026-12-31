@@ -1,5 +1,8 @@
 package tv.own.owntv.core.stalker
 
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.delay
 import tv.own.owntv.core.database.entity.SourceEntity
 import tv.own.owntv.core.model.SourceType
 
@@ -18,7 +21,10 @@ import tv.own.owntv.core.model.SourceType
 class StreamUrlResolver(
     private val stalkerAuth: StalkerAuthManager,
     private val stalkerClient: StalkerClient,
+    private val throttleWait: suspend (Long) -> Unit = { delay(it) },
 ) {
+    private val sourcesWithoutFileLists = ConcurrentHashMap<Long, String>()
+
     /** True when this source needs play-time resolution (so callers can skip the work entirely). */
     fun needsResolve(source: SourceEntity?): Boolean = source?.type == SourceType.STALKER
 
@@ -31,7 +37,9 @@ class StreamUrlResolver(
      * ("resolve fresh"). For direct-play portals the fresh URL equals the stored one
      * (their embedded token is static); for placeholder-cmd portals it's a brand-new `create_link`.
      */
-    suspend fun resolve(source: SourceEntity, storedUrl: String, vod: Boolean = false, episode: Int? = null): String {
+    suspend fun resolve(
+        source: SourceEntity, storedUrl: String, vod: Boolean = false, episode: Int? = null, movieId: String? = null,
+    ): String {
         if (source.type != SourceType.STALKER) return storedUrl
         // Many portals embed the full playable URL right in the channel cmd — play it as-is. Only a
         // placeholder cmd (localhost / no query) needs create_link (which on the former kind blanks
@@ -43,17 +51,54 @@ class StreamUrlResolver(
         val creds = source.stalkerCredentials(mac)
         return stalkerAuth.withAuthRetry(creds) { session ->
             val vodEpisode = if (vod) PowVodSeries.episodeLocator(storedUrl) else null
-            val movieId = storedUrl.takeIf { vod && episode == null && it.startsWith(StalkerClient.MOVIE_FILE_PREFIX) }
+            val savedMovieId = storedUrl.takeIf { vod && episode == null && it.startsWith(StalkerClient.MOVIE_FILE_PREFIX) }
                 ?.removePrefix(StalkerClient.MOVIE_FILE_PREFIX)
-            val command = if (vodEpisode != null) {
-                stalkerClient.resolveVodEpisodeCommand(session.apiBase, mac, session.token, creds.userAgent, vodEpisode)
-            } else if (movieId != null) {
-                stalkerClient.resolveMovieFileCommand(session.apiBase, mac, session.token, creds.userAgent, movieId)
-            } else storedUrl
-            stalkerClient.createLink(
-                session.apiBase, mac, session.token, creds.userAgent, command,
-                type = if (vod) "vod" else "itv", episode = if (vodEpisode != null) null else episode,
-            )
+            val command = when {
+                vodEpisode != null -> retryThrottled {
+                    stalkerClient.resolveVodEpisodeCommand(session.apiBase, mac, session.token, creds.userAgent, vodEpisode)
+                }
+                savedMovieId != null -> retryThrottled {
+                    stalkerClient.resolveMovieFileCommand(session.apiBase, mac, session.token, creds.userAgent, savedMovieId)
+                }
+                vod && episode == null && !movieId.isNullOrBlank() ->
+                    filmFileCommand(creds, session, movieId) ?: storedUrl
+                else -> storedUrl
+            }
+            retryThrottled {
+                stalkerClient.createLink(
+                    session.apiBase, mac, session.token, creds.userAgent, command,
+                    type = if (vod) "vod" else "itv", episode = episode,
+                )
+            }
+        }
+    }
+
+    private suspend fun filmFileCommand(creds: StalkerCredentials, session: StalkerSession, movieId: String): String? {
+        if (sourcesWithoutFileLists[creds.sourceId] == session.apiBase) return null
+        return try {
+            val lookup = retryThrottled {
+                stalkerClient.getVodFileLookup(session.apiBase, creds.mac, session.token, creds.userAgent, movieId)
+            }
+            if (lookup.listsOtherTitles) sourcesWithoutFileLists[creds.sourceId] = session.apiBase
+            lookup.cmd
+        } catch (e: IOException) {
+            if (e is StalkerClient.StalkerAuthException ||
+                (e is StalkerClient.StalkerHttpException && e.code == HTTP_TOO_MANY_REQUESTS)
+            ) throw e
+            null
+        }
+    }
+
+    private suspend fun <T> retryThrottled(call: suspend () -> T): T {
+        var attempt = 1
+        while (true) {
+            try {
+                return call()
+            } catch (e: StalkerClient.StalkerHttpException) {
+                if (e.code != HTTP_TOO_MANY_REQUESTS || attempt >= THROTTLE_ATTEMPTS) throw e
+                throttleWait(maxOf(attempt * 1_000L, e.retryAfterMs ?: 0L).coerceAtMost(5_000L))
+                attempt++
+            }
         }
     }
 
@@ -163,6 +208,8 @@ class StreamUrlResolver(
     }
 
     private companion object {
+        const val HTTP_TOO_MANY_REQUESTS = 429
+        const val THROTTLE_ATTEMPTS = 4
         const val TAG = "StreamUrlResolver"
 
         /** A day of guide is a handful of pages; the cap only stops a portal that miscounts its totals. */

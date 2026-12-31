@@ -41,7 +41,7 @@ open class StalkerClient(okHttpClient: OkHttpClient) {
     class StalkerAuthException(message: String) : IOException(message)
 
     /** Non-2xx portal response, carrying the status so callers can retry transient 429/5xx. */
-    class StalkerHttpException(val code: Int, message: String) : IOException(message)
+    class StalkerHttpException(val code: Int, message: String, val retryAfterMs: Long? = null) : IOException(message)
 
     /** A successful probe: which API endpoint answered, and the token it handed out. */
     data class Handshake(val apiBase: String, val token: String)
@@ -125,9 +125,11 @@ open class StalkerClient(okHttpClient: OkHttpClient) {
         var lastError: Exception? = null
         apiCandidates(portalUrl).forEach { apiBase ->
             try {
-                val token = handshake(apiBase, mac, userAgent)
-                Log.i(TAG, "handshake ok apiBase=$apiBase")
-                return Handshake(apiBase, token)
+                // Subsequent requests must go straight to the final host so OkHttp keeps the bearer token.
+                var landed = apiBase
+                val token = handshake(apiBase, mac, userAgent) { landed = it }
+                Log.i(TAG, "handshake ok apiBase=$landed")
+                return Handshake(landed, token)
             } catch (c: CancellationException) {
                 throw c
             } catch (e: Exception) {
@@ -139,9 +141,9 @@ open class StalkerClient(okHttpClient: OkHttpClient) {
     }
 
     /** `?type=stb&action=handshake` → the Bearer token used by every authorized call. */
-    suspend fun handshake(apiBase: String, mac: String, userAgent: String? = null): String {
+    suspend fun handshake(apiBase: String, mac: String, userAgent: String? = null, onLanded: (String) -> Unit = {}): String {
         val url = "$apiBase?type=stb&action=handshake&token=&JsHttpRequest=1-xml"
-        val js = request(url, mac, token = null, userAgent = userAgent) { readScalarFields(it) }
+        val js = request(url, mac, token = null, userAgent = userAgent, onLanded = onLanded) { readScalarFields(it) }
         return js["token"]?.takeIf { it.isNotBlank() }
             ?: throw IOException("Portal handshake returned no token")
     }
@@ -466,16 +468,37 @@ open class StalkerClient(okHttpClient: OkHttpClient) {
     }
 
     open suspend fun resolveVodEpisodeCommand(apiBase: String, mac: String, token: String, userAgent: String?, locator: PowVodSeries.EpisodeLocator): String {
-        val url = "$apiBase?type=vod&action=get_ordered_list&movie_id=${enc(locator.movieId)}&season_id=${enc(locator.seasonId)}&episode_id=${enc(locator.episodeId)}&p=1&JsHttpRequest=1-xml"
-        val rows = request(url, mac, token, userAgent) { readHierarchyPage(it) }.items
-        val file = rows.firstOrNull { PowVodSeries.flag(it["is_file"]) } ?: rows.firstOrNull()
-        val id = requireNotNull(file?.get("id"))
-        require(id.matches(Regex("[0-9]+")))
-        return "/media/file_${id}.mpg"
+        return getVodFileLookup(apiBase, mac, token, userAgent, locator.movieId, locator.seasonId, locator.episodeId).cmd
+            ?: throw IOException("Portal returned no playable episode file")
+    }
+
+    data class VodFileLookup(val cmd: String?, val listsOtherTitles: Boolean)
+
+    open suspend fun getVodFileLookup(
+        apiBase: String, mac: String, token: String, userAgent: String?, movieId: String,
+        seasonId: String = "0", episodeId: String = "0",
+    ): VodFileLookup {
+        val tree = "&season_id=${enc(seasonId)}&episode_id=${enc(episodeId)}"
+        return lookupVodFile(apiBase, mac, token, userAgent, movieId, tree)
+    }
+
+    private suspend fun lookupVodFile(
+        apiBase: String, mac: String, token: String, userAgent: String?, movieId: String, tree: String,
+    ): VodFileLookup {
+        val url = "$apiBase?type=vod&action=get_ordered_list&movie_id=${enc(movieId)}$tree&p=1&JsHttpRequest=1-xml"
+        val rows = request(url, mac, token, userAgent) { reader ->
+            try {
+                readHierarchyPage(reader, allowEmptyFilePage = true).items
+            } catch (e: IllegalArgumentException) {
+                throw IOException("Portal returned a malformed file list", e)
+            }
+        }
+        val cmd = rows.firstNotNullOfOrNull { vodFileCommand(it, movieId) }
+        return VodFileLookup(cmd, listsOtherTitles = cmd == null && rows.isNotEmpty())
     }
 
     // Reject malformed pages instead of treating them as an authoritative empty season.
-    private fun readHierarchyPage(reader: JsonReader): Page<Map<String, String>> {
+    private fun readHierarchyPage(reader: JsonReader, allowEmptyFilePage: Boolean = false): Page<Map<String, String>> {
         require(reader.peek() == JsonToken.BEGIN_OBJECT)
         var total = 0
         var maxPer = 0
@@ -500,7 +523,7 @@ open class StalkerClient(okHttpClient: OkHttpClient) {
             }
         }
         reader.endObject()
-        require(dataSeen)
+        require(dataSeen || (allowEmptyFilePage && total == 0))
         return Page(total.coerceAtLeast(rows.size), maxPer, rows)
     }
 
@@ -699,22 +722,16 @@ open class StalkerClient(okHttpClient: OkHttpClient) {
         return out
     }
 
-    /**
-     * `?type=itv&action=create_link&cmd=<cmd>` → the real, short-lived stream URL (the leading
-     * `ffmpeg `/`auto ` prefix stripped). This is the one call that mints a playable URL;
-     * resolve immediately before playback, never at sync.
-     */
+    /** Resolve a file locator already saved by POW, including portals that require the original query. */
     open suspend fun resolveMovieFileCommand(
         apiBase: String, mac: String, token: String, userAgent: String?, movieId: String,
     ): String {
-        val url = "$apiBase?type=vod&action=get_ordered_list&movie_id=${enc(movieId)}&p=1&JsHttpRequest=1-xml"
-        val page = request(url, mac, token, userAgent) { readVodPage(it) }
-        val fileId = page.items.firstOrNull()?.id
+        return lookupVodFile(apiBase, mac, token, userAgent, movieId, tree = "").cmd
+            ?: getVodFileLookup(apiBase, mac, token, userAgent, movieId).cmd
             ?: throw IOException("Portal returned no playable movie file")
-        require(fileId.matches(Regex("[0-9]+"))) { "Invalid portal movie file ID" }
-        return "/media/file_${fileId}.mpg"
     }
 
+    /** Mint a short-lived stream URL from a portal command immediately before playback. */
     open suspend fun createLink(
         apiBase: String, mac: String, token: String, userAgent: String?, cmd: String,
         // "itv" for live; "vod" for movies AND series episodes. [episode] is the series episode
@@ -839,7 +856,9 @@ open class StalkerClient(okHttpClient: OkHttpClient) {
     }
 
     private suspend fun <T> request(
-        url: String, mac: String, token: String?, userAgent: String?, parseJs: suspend (JsonReader) -> T,
+        url: String, mac: String, token: String?, userAgent: String?,
+        onLanded: (String) -> Unit = {},
+        parseJs: suspend (JsonReader) -> T,
     ): T = withContext(Dispatchers.IO) {
         val httpRequest = portalRequest(url, mac, token, userAgent)
 
@@ -854,7 +873,8 @@ open class StalkerClient(okHttpClient: OkHttpClient) {
         Log.d(TAG, "GET start url=$safeUrl action=$action")
         try {
             call.execute().use { response ->
-                if (!response.isSuccessful) throw httpFailure(response.code, safeUrl)
+                if (!response.isSuccessful) throw httpFailure(response.code, safeUrl, response.header("Retry-After"))
+                onLanded(response.request.url.newBuilder().query(null).fragment(null).build().toString())
                 val body = response.body
                 body.byteStream().use { input ->
                     parseEnvelope(input, parseJs).also {
@@ -982,6 +1002,20 @@ open class StalkerClient(okHttpClient: OkHttpClient) {
             } else fields["cmd"]?.takeIf { it.isNotBlank() }
         }
 
+        /** A file lookup can return catalogue titles if the portal ignores movie_id. */
+        internal fun vodFileCommand(fields: Map<String, String>, movieId: String): String? {
+            val owner = fields["video_id"]?.trim()?.takeIf { it.isNotEmpty() }
+            if (owner != null && owner != movieId) return null
+            val fileFlag = PowVodSeries.flag(fields["is_file"])
+            if (!fileFlag && (PowVodSeries.flag(fields["is_season"]) || PowVodSeries.flag(fields["is_episode"]))) return null
+            val cmd = fields["cmd"]?.trim()?.takeIf { it.isNotEmpty() }
+            val path = cmd?.let(::stripCmdPrefix)
+            if (owner == null && !fileFlag && path?.startsWith("/media/file_") != true) return null
+            if (path?.startsWith("/media/") == true) return cmd
+            val id = fields["id"]?.trim()?.takeIf { it.isNotEmpty() && it.all { digit -> digit in '0'..'9' } }
+            return id?.let { "/media/file_$it.mpg" }
+        }
+
         internal fun resolveArtwork(apiBase: String, path: String?): String? {
             val value = path?.trim()?.takeIf { it.isNotEmpty() && it != "0" } ?: return null
             val base = apiBase.toHttpUrlOrNull() ?: return null
@@ -1107,9 +1141,10 @@ open class StalkerClient(okHttpClient: OkHttpClient) {
             return if (value < HOURS_PER_DAY) value else value / HOURS_PER_DAY
         }
 
-        internal fun httpFailure(code: Int, safeUrl: String): IOException =
+        internal fun httpFailure(code: Int, safeUrl: String, retryAfter: String? = null): IOException =
             if (code == 401) StalkerAuthException("Portal rejected the request (HTTP $code)")
-            else StalkerHttpException(code, "HTTP $code for $safeUrl")
+            else StalkerHttpException(code, "HTTP $code for $safeUrl",
+                retryAfter?.trim()?.toLongOrNull()?.takeIf { it >= 0 }?.coerceAtMost(Long.MAX_VALUE / 1000)?.times(1000))
 
         /** Play-command prefixes minted by `create_link` — everything after them is the playable URL. */
         private val CMD_PREFIXES = listOf("ffmpeg ", "ffrt2 ", "ffrt3 ", "ffrt ", "auto ")

@@ -72,3 +72,25 @@ native catalogue even while VOD-based shows import successfully.
 
 Update over the installed app and run a normal source sync first. Do not remove
 the source or force a clean sync while Series is still empty.
+
+## Version 1.0.3
+
+This backports Stalker compatibility fixes from [OwnTV 5.2.3](https://github.com/ahXN00/OwnTV/releases/tag/v5.2.3)
+and [Core 1.0.73](https://github.com/ahXN00/OwnTV_Core/releases/tag/core-1.0.73).
+Authentication uses the final portal address after a redirect. Playback links a
+movie or episode by its file ID when the portal identifies a valid file, and sends
+the episode number for VOD series. Throttled playback requests retry with a bounded
+delay, and catalogue retries honor a longer portal delay. A failed movie open
+returns to browsing with a playback notice.
+
+The build uses version code 4 and keeps application ID `tv.powbox.player`, the
+database schema, the existing catalogue IDs and saved Stalker playback locators.
+Use the original POW TV release keystore to sign the Standard release. The public
+certificate SHA-256 digest from the published 1.0.2 APK is
+`58814d4b82cc0cdef83f396557e0be29fe0be8d8793b96be3473599ffb6bd3ee`.
+Check the new APK with `apksigner verify --print-certs` and compare the digest before
+installing it over POW TV. The original key and its passwords belong outside Git.
+
+On the TV, install over 1.0.2, confirm existing sources and favorites before
+syncing, then run a normal Stalker sync and check two movies and two episodes.
+Try playback during a sync and check that a failed movie open returns to browsing.

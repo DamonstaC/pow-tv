@@ -4156,7 +4156,7 @@
 1	technical	core/src/main/java/tv/own/owntv/core/stalker/StalkerAuthManager.kt	status
 1	log	core/src/main/java/tv/own/owntv/core/stalker/StalkerAuthManager.kt	watchdog=${profile["watchdog_timeout"] ?: "?"} ms=${SystemClock.elapsedRealtime() - startedAt}
 2	technical	core/src/main/java/tv/own/owntv/core/stalker/StalkerAuthManager.kt	watchdog_timeout
-5	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	\0
+6	empty	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	\0
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	$1=***
 1	uri	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	$apiBase?type=$kind&action=get_ordered_list&category=${enc(category)}&sortby=added&p=$page&JsHttpRequest=1-xml
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	$apiBase?type=${enc(type)}&action=create_link&cmd=${enc(cmd)}$seriesParam&forced_storage=0&disable_ad=0&JsHttpRequest=1-xml
@@ -4171,9 +4171,8 @@
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	$apiBase?type=stb&action=handshake&token=&JsHttpRequest=1-xml
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	$apiBase?type=vod&action=get_categories&JsHttpRequest=1-xml
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	$apiBase?type=vod&action=get_ordered_list&category=${enc(categoryId)}&sortby=added&p=$page&JsHttpRequest=1-xml
-1	uri	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	$apiBase?type=vod&action=get_ordered_list&movie_id=${enc(locator.movieId)}&season_id=${enc(locator.seasonId)}&episode_id=${enc(locator.episodeId)}&p=1&JsHttpRequest=1-xml
+1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	$apiBase?type=vod&action=get_ordered_list&movie_id=${enc(movieId)}$tree&p=1&JsHttpRequest=1-xml
 1	uri	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	$apiBase?type=vod&action=get_ordered_list&movie_id=${enc(movieId)}&p=$page&JsHttpRequest=1-xml
-1	uri	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	$apiBase?type=vod&action=get_ordered_list&movie_id=${enc(movieId)}&p=1&JsHttpRequest=1-xml
 1	uri	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	$apiBase?type=vod&action=get_ordered_list&movie_id=${enc(movieId)}&season_id=${enc(seasonId)}&p=$page&JsHttpRequest=1-xml
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	$root/portal.php
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	$root/server/load.php
@@ -4183,6 +4182,7 @@
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	&category=${enc(it)}
 1	url	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	&device_id2=${URLEncoder.encode(it, "UTF-8")}
 1	url	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	&device_id=${URLEncoder.encode(it, "UTF-8")}
+1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	&season_id=${enc(seasonId)}&episode_id=${enc(episodeId)}
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	&series=$it
 1	url	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	&signature=${URLEncoder.encode(it, "UTF-8")}
 1	url	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	&sn=${URLEncoder.encode(it, "UTF-8")}
@@ -4195,9 +4195,10 @@
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	.php
 1	uri	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	/
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	/c
-1	uri	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	/media/file_${fileId}.mpg
-1	uri	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	/media/file_${id}.mpg
-3	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	0
+1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	/media/
+1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	/media/file_
+1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	/media/file_$it.mpg
+5	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	0
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	1
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	127.0.0.1
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	:
@@ -4208,7 +4209,6 @@
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	GET done url=$safeUrl action=$action totalMs=${SystemClock.elapsedRealtime() - startedAt}
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	GET start url=$safeUrl action=$action
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	HTTP $code for $safeUrl
-1	log	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	Invalid portal movie file ID
 2	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	MAG200
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	MAG245
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	MAG250
@@ -4237,15 +4237,17 @@
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	Portal rejected the request (HTTP $code)
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	Portal response has no "js" payload
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	Portal response is not JSON (got $got)
+1	log	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	Portal returned a malformed file list
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	Portal returned an empty payload — token expired or MAC not authorized
+1	log	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	Portal returned no playable episode file
 1	log	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	Portal returned no playable movie file
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	Referer
+1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	Retry-After
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	StalkerClient
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	UNCHECKED_CAST
 7	technical	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	UTF-8
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	User-Agent
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	X-User-Agent
-2	regex	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	[0-9]+
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	[:\\-. ]
 1	regex	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	\\bspecials?\\b
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	\\d{4}
@@ -4257,7 +4259,7 @@
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	category
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	category_id
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	ch_id
-4	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	cmd
+5	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	cmd
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	cover
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	create_link inCmd=${redactForLog(cmd)} rawOut=${redactForLog(raw)} resolved=${redactForLog(resolved)}
 8	json	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	data
@@ -4271,14 +4273,16 @@
 1	log	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	get_profile device conflict — retrying once with stb_type=$model
 1	log	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	guide download url=$safeUrl bytes=$written ms=${SystemClock.elapsedRealtime() - startedAt}
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	handshake candidate failed apiBase=$apiBase message=${e.message}
-1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	handshake ok apiBase=$apiBase
+1	log	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	handshake ok apiBase=$landed
 1	json	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	has_files
 1	uri	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	http
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	http://
 1	uri	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	https
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	https://
 8	json	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	id
+1	json	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	is_episode
 2	json	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	is_file
+1	json	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	is_season
 1	json	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	is_series
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	itv
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	js
@@ -4309,6 +4313,7 @@
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	tv_archive
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	tv_archive_duration
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	tv_genre_id
+1	json	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	video_id
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	vod
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	xmltv_id
 1	protocol	core/src/main/java/tv/own/owntv/core/stalker/StalkerClient.kt	year

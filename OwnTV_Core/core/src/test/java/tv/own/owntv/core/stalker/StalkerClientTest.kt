@@ -8,6 +8,33 @@ import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class StalkerClientTest {
+    @Test fun vodFileCommandLinksAnOwnedFileById() {
+        assertEquals("/media/file_99.mpg", StalkerClient.vodFileCommand(
+            mapOf("id" to "99", "video_id" to "42", "cmd" to "https://storage.example/video.mp4"), "42",
+        ))
+        assertEquals("auto /media/file_99.mpg", StalkerClient.vodFileCommand(
+            mapOf("cmd" to "auto /media/file_99.mpg"), "42",
+        ))
+    }
+
+    @Test fun vodFileCommandRejectsCatalogueAndOtherTitleRows() {
+        assertNull(StalkerClient.vodFileCommand(
+            mapOf("id" to "11", "cmd" to "https://storage.example/another-title.mp4"), "42",
+        ))
+        assertNull(StalkerClient.vodFileCommand(
+            mapOf("id" to "12", "video_id" to "13", "is_file" to "1", "cmd" to "/media/file_12.mpg"), "42",
+        ))
+        assertNull(StalkerClient.vodFileCommand(
+            mapOf("id" to "15", "video_id" to "42", "is_episode" to "1"), "42",
+        ))
+    }
+
+    @Test fun portalHttpErrorCarriesRetryAfterSeconds() {
+        val throttle = StalkerClient.httpFailure(429, "http://portal", " 4 ") as StalkerClient.StalkerHttpException
+        assertEquals(4000L, throttle.retryAfterMs)
+        val invalid = StalkerClient.httpFailure(429, "http://portal", "-1") as StalkerClient.StalkerHttpException
+        assertNull(invalid.retryAfterMs)
+    }
 
     // ---- MAC canonicalization ----
 

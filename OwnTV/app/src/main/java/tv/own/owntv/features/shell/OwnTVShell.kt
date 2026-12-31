@@ -537,6 +537,7 @@ fun OwnTVShell(
     // The mini-player's own expand button always maximizes.
     val expandPlayer = { resumeVideo(); restoreFocus = false; playerMode = PlayerMode.FULLSCREEN }
     val exitPlayer = {
+        movieVm.cancelPendingOpen()
         // Flush the resume position BEFORE the stream is torn down — stop() drops the loaded item's
         // identity, after which neither view model can tell the position was theirs. Both calls are
         // no-ops unless the player is on that section's item.
@@ -1772,7 +1773,6 @@ fun OwnTVShell(
                         onDismiss = { showLocalSubPicker = false },
                     )
                 }
-                tv.own.owntv.ui.components.InAppToast(localSubToast)
                 // Programme reminders: when one comes up, ask to switch, switch, or only say so (the
                 // Programme reminders setting) — over whatever is on screen, the player included.
                 val reminderManager = koinInject<tv.own.owntv.core.reminder.ReminderManager>()
@@ -1941,6 +1941,15 @@ fun OwnTVShell(
         }
     }
     tv.own.owntv.ui.components.InAppToast(epgMatchToast)
+
+    val filmOpenFailed = stringResource(R.string.player_external_could_not_open)
+    LaunchedEffect(movieVm) {
+        movieVm.openFailed.collect {
+            if (playerMode == PlayerMode.FULLSCREEN && zapSource == MainSection.MOVIES) exitPlayer()
+            localSubToast.show(filmOpenFailed)
+        }
+    }
+    tv.own.owntv.ui.components.InAppToast(localSubToast)
 
     // Automatic update check (GitHub Releases) shortly after launch, once per session: a small
         // top-right status card shows "Checking… / up to date" (auto-hides) or stays with

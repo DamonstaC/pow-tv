@@ -12,13 +12,17 @@ import androidx.paging.PagingSource
 import androidx.paging.cachedIn
 import androidx.paging.filter
 import androidx.paging.map
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collectLatest
@@ -331,6 +335,9 @@ class MovieViewModel(
     // Observable so the player HUD's favorite toggle can reflect/act on the movie being played.
     private val _playingMovie = MutableStateFlow<MovieEntity?>(null)
     val playingMovie: StateFlow<MovieEntity?> = _playingMovie.asStateFlow()
+    private val _openFailed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val openFailed = _openFailed.asSharedFlow()
+    private var movieOpenJob: Job? = null
 
     /**
      * What we handed the player, pinned at [play] time — the only thing a resume position may be
@@ -628,7 +635,9 @@ class MovieViewModel(
         val source = sourceDao.getById(movie.sourceId)
         if (!streamUrlResolver.needsResolve(source)) return movie.streamUrl
         return try {
-            streamUrlResolver.resolve(source!!, movie.streamUrl, vod = true)
+            streamUrlResolver.resolve(source!!, movie.streamUrl, vod = true, movieId = movie.remoteId)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "stalker resolve failed movieId=${movie.id}", e)
             null
@@ -659,7 +668,8 @@ class MovieViewModel(
     }
 
     fun play(movie: MovieEntity, startPositionMs: Long = 0) {
-        viewModelScope.launch {
+        cancelPendingOpen()
+        movieOpenJob = viewModelScope.launch {
             val pid = currentProfileId()
             if (pid != null && !tv.own.owntv.core.content.AdultCategoryClassifier.allows(pid, movie.categoryId, profileDao, categoryDao)) return@launch
             // External player (global toggle): hand the stream URL to an external app and skip the
@@ -673,6 +683,7 @@ class MovieViewModel(
                 Log.d(TAG, "play movieId=${movie.id} -> external player")
                 val url = resolvedUrlOrNull(movie) ?: return@launch
                 val source = sourceDao.getById(movie.sourceId)
+                movieOpenJob = null
                 externalPlayerLauncher.launch(
                     url = url,
                     title = movie.name,
@@ -693,14 +704,18 @@ class MovieViewModel(
             // streamUrl stays the cmd — it's the item's identity (engine pins, downloads, history).
             val playUrl = if (streamUrlResolver.needsResolve(source)) {
                 try {
-                    streamUrlResolver.resolve(source!!, movie.streamUrl, vod = true)
+                    streamUrlResolver.resolve(source!!, movie.streamUrl, vod = true, movieId = movie.remoteId)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Log.w(TAG, "stalker resolve failed movieId=${movie.id}", e)
+                    _openFailed.tryEmit(Unit)
                     return@launch
                 }
             } else {
                 movie.streamUrl
             }
+            movieOpenJob = null
             Log.d(TAG, "play movieId=${movie.id} profile=$pid startPositionMs=$startPositionMs")
             val pinKey = tv.own.owntv.core.player.enginePinKey(movie.sourceId, "MOVIE", movie.remoteId)
             player.play(
@@ -721,7 +736,7 @@ class MovieViewModel(
                 // clears any provider the previous item left on the player.
                 reconnectProvider = if (streamUrlResolver.needsResolve(source)) {
                     tv.own.owntv.core.stalker.ReconnectUrlProvider {
-                        runCatching { streamUrlResolver.resolve(source!!, movie.streamUrl, vod = true) }
+                        runCatching { streamUrlResolver.resolve(source!!, movie.streamUrl, vod = true, movieId = movie.remoteId) }
                             .onFailure { Log.w(TAG, "stalker VOD reconnect resolve failed movieId=${movie.id}", it) }
                             .getOrNull()
                     }
@@ -743,6 +758,11 @@ class MovieViewModel(
                 }
             }
         }
+    }
+
+    fun cancelPendingOpen() {
+        movieOpenJob?.cancel()
+        movieOpenJob = null
     }
 
     suspend fun playByIdAsync(movieId: Long, startPositionMs: Long = 0): Boolean {

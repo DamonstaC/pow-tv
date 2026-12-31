@@ -862,7 +862,8 @@ internal class StalkerSyncer(
                 val reason = (e as? StalkerClient.StalkerHttpException)?.let { "HTTP ${it.code}" }
                     ?: "${e.javaClass.simpleName}: ${e.message}"
                 Log.w(TAG, "$what transient $reason — retrying (attempt $attempt/${PAGE_ATTEMPTS - 1})")
-                delay(PAGE_RETRY_DELAY_MS * attempt)
+                val retryAfter = (e as? StalkerClient.StalkerHttpException)?.retryAfterMs
+                delay(pageRetryDelayMs(attempt, retryAfter))
                 attempt++
             }
         }
@@ -1004,7 +1005,11 @@ internal class StalkerSyncer(
         private const val PAGE_ATTEMPTS = 3
 
         /** Backoff base between page retries (×attempt: 750ms, then 1.5s). */
-        private const val PAGE_RETRY_DELAY_MS = 750L
+        private const val PAGE_RETRY_DELAY_MS = 3_000L
+        private const val MAX_RETRY_AFTER_MS = 30_000L
+
+        internal fun pageRetryDelayMs(attempt: Int, retryAfterMs: Long?): Long =
+            maxOf(PAGE_RETRY_DELAY_MS * attempt, retryAfterMs?.coerceAtMost(MAX_RETRY_AFTER_MS) ?: 0L)
 
         /** Guard against a self-referential `cause` chain while classifying a network failure. */
         private const val CAUSE_CHAIN_LIMIT = 5

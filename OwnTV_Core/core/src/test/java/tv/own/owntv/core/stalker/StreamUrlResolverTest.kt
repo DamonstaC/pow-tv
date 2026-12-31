@@ -31,7 +31,7 @@ class StreamUrlResolverTest {
         assertEquals("vod", client.lastType)
     }
 
-    @Test fun vodEpisodeResolvesFileFreshWithoutNativeSeriesParameter() = runBlocking {
+    @Test fun vodEpisodeResolvesFileFreshAndPassesEpisodeNumber() = runBlocking {
         var lookups = 0
         val locator = PowVodSeries.EpisodeLocator("10", "20", "30")
         val client = object : RecordingClient() {
@@ -46,7 +46,53 @@ class StreamUrlResolverTest {
         assertEquals(2, lookups)
         assertEquals("/media/file_99.mpg", client.lastCmd)
         assertEquals("vod", client.lastType)
-        assertNull(client.lastEpisode)
+        assertEquals(3, client.lastEpisode)
+    }
+
+    @Test fun unidentifiedFilmFileFallsBackToOwnCatalogueCommand() = runBlocking {
+        var lookups = 0
+        val client = object : RecordingClient() {
+            override suspend fun getVodFileLookup(apiBase: String, mac: String, token: String, userAgent: String?,
+                movieId: String, seasonId: String, episodeId: String): VodFileLookup {
+                assertEquals("42", movieId)
+                assertEquals("0", seasonId)
+                assertEquals("0", episodeId)
+                lookups++
+                return VodFileLookup(null, listsOtherTitles = true)
+            }
+        }
+        val resolver = resolver(client)
+        val source = stalkerSource("")
+        resolver.resolve(source, "ffmpeg http://localhost/movie/42", vod = true, movieId = "42")
+        assertEquals("ffmpeg http://localhost/movie/42", client.lastCmd)
+        resolver.resolve(source, "ffmpeg http://localhost/movie/43", vod = true, movieId = "43")
+        assertEquals("ffmpeg http://localhost/movie/43", client.lastCmd)
+        assertEquals(1, lookups)
+    }
+
+    @Test fun filmLookupAndCreateLinkRetryThrottlingIndependently() = runBlocking {
+        var lookups = 0
+        var links = 0
+        val waits = mutableListOf<Long>()
+        val client = object : RecordingClient() {
+            override suspend fun getVodFileLookup(apiBase: String, mac: String, token: String, userAgent: String?,
+                movieId: String, seasonId: String, episodeId: String): VodFileLookup {
+                if (++lookups == 1) throw StalkerHttpException(429, "throttled", retryAfterMs = 0)
+                return VodFileLookup("/media/file_99.mpg", listsOtherTitles = false)
+            }
+
+            override suspend fun createLink(apiBase: String, mac: String, token: String, userAgent: String?,
+                cmd: String, type: String, episode: Int?): String {
+                if (++links == 1) throw StalkerHttpException(429, "throttled", retryAfterMs = 9000)
+                return super.createLink(apiBase, mac, token, userAgent, cmd, type, episode)
+            }
+        }
+        val resolver = resolver(client) { waits.add(it) }
+        resolver.resolve(stalkerSource(""), "ffmpeg http://localhost/movie/42", vod = true, movieId = "42")
+        assertEquals(2, lookups)
+        assertEquals(2, links)
+        assertEquals(listOf(1000L, 5000L), waits)
+        assertEquals("/media/file_99.mpg", client.lastCmd)
     }
 
     private val m3uSource = SourceEntity(name = "m3u", type = SourceType.M3U, url = "http://h/p.m3u")
@@ -317,6 +363,7 @@ class StreamUrlResolverTest {
     /** A minimal fake auth manager that runs the block with a synthetic session (no network). */
     private fun resolver(
         client: RecordingClient = RecordingClient(),
+        throttleWait: suspend (Long) -> Unit = {},
     ): StreamUrlResolver {
         val auth = object : StalkerAuthManager(client) {
             // Bypass the real handshake/profile; just hand the block a session whose apiBase/token the
@@ -333,7 +380,7 @@ class StreamUrlResolverTest {
                 ),
             )
         }
-        return StreamUrlResolver(auth, client)
+        return StreamUrlResolver(auth, client, throttleWait)
     }
 
     /**

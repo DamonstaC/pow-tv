@@ -85,7 +85,7 @@ returns to browsing with a playback notice.
 
 The build uses version code 4 and keeps application ID `tv.powbox.player`, the
 database schema, the existing catalogue IDs and saved Stalker playback locators.
-Use the original POW TV release keystore to sign the Standard release. The public
+Use the original POW TV release keystore to sign an in-place update. The public
 certificate SHA-256 digest from the published 1.0.2 APK is
 `58814d4b82cc0cdef83f396557e0be29fe0be8d8793b96be3473599ffb6bd3ee`.
 Check the new APK with `apksigner verify --print-certs` and compare the digest before
@@ -94,3 +94,19 @@ installing it over POW TV. The original key and its passwords belong outside Git
 On the TV, install over 1.0.2, confirm existing sources and favorites before
 syncing, then run a normal Stalker sync and check two movies and two episodes.
 Try playback during a sync and check that a failed movie open returns to browsing.
+
+### Clean install with the replacement key
+
+`POW-TV-v1.0.3-clean-install.apk` uses the replacement signing key. Its public
+certificate SHA-256 digest is
+`250b1dbf493e737273ac5d4c156886cc3be368c05ab465c1eb5b0de7892dbb10`.
+Future in-place updates to this installation must use the replacement key.
+
+Before uninstalling 1.0.2, export Profiles & Sources and Favorites using
+Settings → Backup & Restore. Save the backup outside the app's storage and use a
+backup password to include saved provider passwords. After installing 1.0.3,
+choose Restore from a backup file and confirm the sources and favorites came back.
+
+The replacement keystore and its Windows user-protected password file are stored
+outside the repository under `%LOCALAPPDATA%\POW TV\signing`. A portable signing
+backup needs both the keystore and the password stored securely.
